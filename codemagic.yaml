@@ -1,0 +1,154 @@
+workflows:
+  ios-simulator-validation:
+    name: Youjin Mahjong AI - Simulator Build and Tests
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        APP_BUNDLE_ID: com.example.youjinmahjongai
+        APP_GROUP_ID: group.com.example.youjinmahjongai
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+      - name: Expand source archive (phone-friendly upload option)
+        script: |
+          SOURCE_ARCHIVE="$CM_BUILD_DIR/YoujinMahjongAI_ProjectSource.zip"
+          if [ -f "$SOURCE_ARCHIVE" ]; then
+            echo "Expanding uploaded project source archive..."
+            unzip -oq "$SOURCE_ARCHIVE" -d "$CM_BUILD_DIR"
+          else
+            echo "No source archive found; using repository files directly."
+          fi
+      - name: Apply app identifiers
+        script: python3 scripts/configure_ids.py "$APP_BUNDLE_ID" "$APP_GROUP_ID"
+      - name: Validate repository layout and XcodeGen spec
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          echo "Build root: $PWD"
+          echo "Project spec: $PWD/project.yml"
+          grep -n -E 'INFOPLIST_FILE|GENERATE_INFOPLIST_FILE' project.yml
+          python3 scripts/validate_project.py
+          ruby scripts/validate_xcodegen_spec.rb
+          ruby -e "require 'yaml'; YAML.load_file('codemagic.yaml'); puts 'Codemagic YAML syntax OK'"
+      - name: Generate Xcode project and shared schemes
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          echo "XcodeGen version:"
+          xcodegen --version
+          echo "Generating from: $PWD/project.yml"
+          xcodegen generate --spec "$PWD/project.yml" --project "$PWD"
+          test -d "$PWD/YoujinMahjongAI.xcodeproj"
+          echo "Xcode project generated successfully."
+          echo "Checking the effective ReplayKit extension plist build settings..."
+          xcodebuild -showBuildSettings \
+            -project "$PWD/YoujinMahjongAI.xcodeproj" \
+            -target YoujinMahjongAI \
+            -configuration Debug > /tmp/youjin-app-build-settings.txt
+          grep -E 'INFOPLIST_FILE = .*App/Info.plist$' /tmp/youjin-app-build-settings.txt
+          grep -E 'GENERATE_INFOPLIST_FILE = NO' /tmp/youjin-app-build-settings.txt
+          xcodebuild -showBuildSettings \
+            -project "$PWD/YoujinMahjongAI.xcodeproj" \
+            -target YoujinBroadcastExtension \
+            -configuration Debug > /tmp/youjin-extension-build-settings.txt
+          grep -E 'INFOPLIST_FILE = .*BroadcastExtension/Info.plist$' /tmp/youjin-extension-build-settings.txt
+          grep -E 'GENERATE_INFOPLIST_FILE = NO' /tmp/youjin-extension-build-settings.txt
+      - name: Build and run unit tests on an available iPhone simulator
+        script: |
+          set -euo pipefail
+          PROJECT="$CM_BUILD_DIR/YoujinMahjongAI.xcodeproj"
+          DEVICE_ID="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')"
+          if [ -n "$DEVICE_ID" ]; then
+            DESTINATION="platform=iOS Simulator,id=$DEVICE_ID"
+            xcodebuild build \
+              -project "$PROJECT" \
+              -scheme YoujinMahjongAI \
+              -destination "$DESTINATION" \
+              CODE_SIGNING_ALLOWED=NO
+            APP_PATH="$(find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/Build/Products/Debug-iphonesimulator/YoujinMahjongAI.app' -type d -print -quit)"
+            test -n "$APP_PATH"
+            bash scripts/validate_built_extension.sh "$APP_PATH"
+            xcodebuild test \
+              -project "$PROJECT" \
+              -scheme YoujinMahjongAI \
+              -destination "$DESTINATION" \
+              CODE_SIGNING_ALLOWED=NO
+          else
+            echo "No iPhone simulator found; performing a generic simulator build."
+            xcodebuild build \
+              -project "$PROJECT" \
+              -scheme YoujinMahjongAI \
+              -destination 'generic/platform=iOS Simulator' \
+              CODE_SIGNING_ALLOWED=NO
+          fi
+    artifacts:
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.app
+      - /tmp/xcodebuild_logs/*.log
+
+  ios-development-ipa:
+    name: Youjin Mahjong AI - Signed iPhone IPA
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: development
+        bundle_identifier: com.example.youjinmahjongai
+      vars:
+        APP_BUNDLE_ID: com.example.youjinmahjongai
+        APP_GROUP_ID: group.com.example.youjinmahjongai
+        XCODE_PROJECT: YoujinMahjongAI.xcodeproj
+        XCODE_SCHEME: YoujinMahjongAI
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+      - name: Expand source archive (phone-friendly upload option)
+        script: |
+          SOURCE_ARCHIVE="$CM_BUILD_DIR/YoujinMahjongAI_ProjectSource.zip"
+          if [ -f "$SOURCE_ARCHIVE" ]; then
+            echo "Expanding uploaded project source archive..."
+            unzip -oq "$SOURCE_ARCHIVE" -d "$CM_BUILD_DIR"
+          else
+            echo "No source archive found; using repository files directly."
+          fi
+      - name: Apply app identifiers
+        script: python3 scripts/configure_ids.py "$APP_BUNDLE_ID" "$APP_GROUP_ID"
+      - name: Validate repository layout and XcodeGen spec
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          echo "Build root: $PWD"
+          echo "Project spec: $PWD/project.yml"
+          grep -n -E 'INFOPLIST_FILE|GENERATE_INFOPLIST_FILE' project.yml
+          python3 scripts/validate_project.py
+          ruby scripts/validate_xcodegen_spec.rb
+          ruby -e "require 'yaml'; YAML.load_file('codemagic.yaml'); puts 'Codemagic YAML syntax OK'"
+      - name: Generate Xcode project and shared schemes
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          echo "XcodeGen version:"
+          xcodegen --version
+          echo "Generating from: $PWD/project.yml"
+          xcodegen generate --spec "$PWD/project.yml" --project "$PWD"
+          test -d "$PWD/YoujinMahjongAI.xcodeproj"
+          echo "Xcode project generated successfully."
+      - name: Apply Apple signing profiles
+        script: xcode-project use-profiles --project "$CM_BUILD_DIR/$XCODE_PROJECT"
+      - name: Build signed IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$CM_BUILD_DIR/$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM

@@ -1,0 +1,99 @@
+name: YoujinMahjongAI
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    APP_GROUP_IDENTIFIER: group.com.example.youjinmahjongai
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  YoujinMahjongAI:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - YoujinMahjongAI.entitlements
+      - path: Shared
+      - path: V6/Sources
+      - path: V7/Sources
+      - path: V8/Sources
+    dependencies:
+      - target: YoujinBroadcastExtension
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.youjinmahjongai
+        PRODUCT_NAME: YoujinMahjongAI
+        INFOPLIST_KEY_CFBundleDisplayName: "游金麻将AI"
+        INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: App/YoujinMahjongAI.entitlements
+        SWIFT_EMIT_LOC_STRINGS: true
+        ENABLE_PREVIEWS: true
+        # Keep the checked-in app plist as the source of truth.
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: "$(SRCROOT)/App/Info.plist"
+
+  YoujinBroadcastExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      # Info.plist is selected through INFOPLIST_FILE below, not copied as a resource.
+      - path: BroadcastExtension
+        excludes:
+          - Info.plist
+          - YoujinBroadcastExtension.entitlements
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.youjinmahjongai.broadcast
+        PRODUCT_NAME: YoujinBroadcastExtension
+        SKIP_INSTALL: true
+        APPLICATION_EXTENSION_API_ONLY: true
+        CODE_SIGN_ENTITLEMENTS: BroadcastExtension/YoujinBroadcastExtension.entitlements
+        APP_GROUP_IDENTIFIER: group.com.example.youjinmahjongai
+        # Use the checked-in ReplayKit plist directly. Do not add an XcodeGen
+        # info.path block here: XcodeGen writes a generated plist to that path.
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: "$(SRCROOT)/BroadcastExtension/Info.plist"
+
+  YoujinMahjongAITests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: V6/Tests
+      - path: V7/Tests
+      - path: V8/Tests
+      - path: Tests
+    dependencies:
+      - target: YoujinMahjongAI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.youjinmahjongai.tests
+        GENERATE_INFOPLIST_FILE: true
+        CODE_SIGNING_ALLOWED: false
+
+schemes:
+  YoujinMahjongAI:
+    build:
+      targets:
+        YoujinMahjongAI: all
+        YoujinBroadcastExtension: all
+        YoujinMahjongAITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - YoujinMahjongAITests
